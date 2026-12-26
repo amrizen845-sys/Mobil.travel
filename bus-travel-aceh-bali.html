@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bus Travel Aceh–Bali</title>
+<meta name="claude:search" content="Game mengemudi bus antarkota dari Banda Aceh lewat Jakarta sampai Denpasar. Pemain menghindari kendaraan dan lubang, mengambil solar, dan mengantar penumpang kota demi kota. Tampilan 3D dari belakang bus dengan papan rambu hijau.">
+<style>
+:root{--bg:#e8ece6;--ink:#152019;--sign:#0b6b43;--yellow:#ffc928;--panel:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#101a15;--ink:#eef3ee;--panel:#1b2a22;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#101a15;--ink:#eef3ee;--panel:#1b2a22;color-scheme:dark}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:600 15px system-ui,sans-serif;display:flex;flex-direction:column;max-width:460px;margin:auto;user-select:none;-webkit-user-select:none}
+.sign{background:var(--sign);color:#fff;border:3px solid #fff;outline:3px solid var(--sign);border-radius:8px;margin:6px 8px;padding:6px 10px}
+.row{display:flex;justify-content:space-between;gap:8px}
+#bar{height:6px;background:#ffffff40;margin-top:5px}#fill{height:100%;width:0;background:var(--yellow)}
+#stage{flex:1;position:relative;min-height:0}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#modal{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#0008}
+#card{max-height:92%;overflow-y:auto;background:var(--panel);border-radius:12px;padding:18px;margin:16px;text-align:center}
+h1{margin:0 0 8px;font-size:22px}p{font-weight:400;line-height:1.5}
+button{font:700 18px system-ui,sans-serif;border:0;border-radius:10px;background:var(--yellow);color:#152019;padding:12px 18px;touch-action:none}
+#pad{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px;padding:8px}
+select{display:block;width:100%;font:600 16px system-ui;padding:10px;margin-bottom:10px;border-radius:8px;border:2px solid var(--sign);background:var(--panel);color:var(--ink)}
+#autob{position:absolute;top:6px;left:8px;font-size:15px;padding:9px 12px}
+#autob[aria-pressed="true"]{background:var(--sign);color:#fff}
+#menu{position:absolute;top:6px;right:8px;font-size:15px;padding:9px 12px}
+#panel{position:absolute;top:52px;right:8px;width:220px;background:var(--panel);border-radius:12px;padding:10px;display:grid;gap:8px}
+#panel[hidden]{display:none}#panel select{margin:0}#panel button{font-size:15px}
+</style>
+</head>
+<body>
+<div class="sign">
+ <div class="row"><span id="route"></span><span id="km"></span></div>
+ <div id="bar"><div id="fill"></div></div>
+ <div class="row"><span id="fuel"></span><span id="hp"></span><span id="money"></span></div>
+</div>
+<div id="stage"><canvas id="c"></canvas><button id="autob" aria-pressed="false">OFF: manual</button><button id="menu">☰ Menu</button><div id="panel" hidden><button id="auto">Sopir otomatis: mati</button><select id="tm" aria-label="Waktu"><option value="auto">Waktu: otomatis</option><option value="pagi">Pagi</option><option value="siang">Siang</option><option value="sore">Sore</option><option value="malam">Malam</option></select><select id="wx" aria-label="Cuaca"><option value="auto">Cuaca: otomatis</option><option value="cerah">Cerah</option><option value="hujan">Hujan</option><option value="petir">Hujan petir</option><option value="terik">Matahari terik</option></select><button id="hide">Sembunyikan tombol</button><button id="ganti">Ganti rute</button><button id="close">Lanjut jalan</button></div><div id="modal"><div id="card"><h1 id="h"></h1><p id="t"></p><div id="opts"><select id="rt" aria-label="Rute"><option value="6-8">Jakarta – Surabaya</option><option value="6-7">Jakarta – Semarang</option><option value="8-10">Surabaya – Bali</option><option value="6-10">Jakarta – Bali</option><option value="4-6">Palembang – Jakarta</option><option value="0-1">Banda Aceh – Medan</option><option value="1-4">Medan – Palembang</option><option value="0-6">Banda Aceh – Jakarta</option><option value="0-10">Banda Aceh – Bali (terpanjang)</option></select><select id="pp" aria-label="Perjalanan"><option value="1">Sekali jalan</option><option value="2">Pulang pergi</option><option value="0">Pulang pergi terus-menerus</option></select><select id="am" aria-label="Mode setir"><option value="0">Setir sendiri</option><option value="1">Otomatis penuh</option></select></div><button id="go"></button></div></div></div>
+<div id="pad">
+ <button data-k="l" aria-label="Kiri">◀</button><button data-k="r" aria-label="Kanan">▶</button>
+ <button data-k="b">Rem</button><button data-k="g">Gas</button>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),cv=$('c');
+const city=['Banda Aceh','Medan','Pekanbaru','Jambi','Palembang','Bandar Lampung','Jakarta','Semarang','Surabaya','Banyuwangi','Denpasar'];
+const dist=[430,600,450,280,360,230,440,350,290,150];
+const seaAt={5:[80,140],9:[40,100]}; // bagian menyeberang laut (km)
+let legs=[],vx=0,leg=0,money=0,pax=20,fuel,hp,km,speed,px,obs,timer,fuelT,run=false,road=0,last=0;
+const keys={};
+function plan(){
+ const[a,b]=$('rt').value.split('-').map(Number),ids=dist.map((_,i)=>i).slice(a,b);
+ legs=ids.map(i=>({a:city[i],b:city[i+1],d:dist[i],f:seaAt[i]}));
+ if($('pp').value!=='1')legs=legs.concat(legs.slice().reverse().map(l=>({a:l.b,b:l.a,d:l.d,f:l.f&&[l.d-l.f[1],l.d-l.f[0]]})));
+ leg=0;money=0;pax=20;setAuto($('am').value==='1');
+}
+function reset(){fuel=100;hp=100;km=0;speed=60;px=.375;vx=0;stop=30;wait=0;obs=[];timer=1;fuelT=4;hud()}
+function hud(){
+ const L=legs[leg]||legs[legs.length-1];if(!L)return;
+ $('route').textContent=L.a+' ke '+L.b;
+ $('km').textContent=Math.max(0,Math.ceil(L.d-km))+' km';
+ $('fill').style.width=Math.min(100,(leg+km/L.d)/legs.length*100)+'%';
+ $('fuel').textContent='⛽ '+Math.ceil(fuel)+'%';$('hp').textContent='🔧 '+hp+'%';
+ $('money').textContent='Rp'+money.toLocaleString('id-ID');
+}
+function show(h,t,b,fn){clearTimeout(window.autoGo);run=false;for(const k in keys)keys[k]=0;$('h').textContent=h;$('t').textContent=t;$('go').textContent=b;$('opts').style.display='none';$('modal').style.display='flex';$('go').onclick=()=>{clearTimeout(window.autoGo);$('modal').style.display='none';fn()}}
+const start=()=>{reset();run=true};
+function arrive(){
+ const fare=legs[leg].d*pax*100,cost=Math.round(100-fuel)*3000+(100-hp)*5000,net=fare-cost;
+ money=Math.max(0,money+net);leg++;
+ if(leg===legs.length&&$('pp').value==='0')leg=0;
+ if(leg===legs.length){hud();show('Perjalanan selesai!','Sampai di '+legs[leg-1].b+'. Total pendapatan Rp'+money.toLocaleString('id-ID')+'.','Pilih rute lagi',menu);return}
+ pax=15+Math.floor(Math.random()*20);
+ show('Terminal '+legs[leg].a,'Ongkos Rp'+fare.toLocaleString('id-ID')+', solar dan bengkel Rp'+cost.toLocaleString('id-ID')+'. Penumpang berikutnya: '+pax+' orang.','Berangkat',start);
+ if(auto)window.autoGo=setTimeout(()=>{if(auto&&$('modal').style.display==='flex'&&$('go').textContent==='Berangkat')$('go').click()},3000);
+}
+function update(dt,sea){
+ if(keys.g)speed+=50*dt;if(keys.b)speed-=90*dt;
+ if(!auto&&!keys.g)speed-=35*dt;
+ speed=Math.max(auto?40:0,Math.min(sea?70:140,speed));
+ let steer=((keys.r?1:0)-(keys.l?1:0))*.7;
+ if(auto)steer=Math.max(-1,Math.min(1,(pilot()-px)*6));
+ if(auto)speed+=(80-speed)*Math.min(1,dt);
+ vx+=(steer-vx)*Math.min(1,dt*7);px+=vx*dt;
+ px=Math.max(.09,Math.min(.91,px));
+ const near=stop-km,buka=stop<legs[leg].d-40;
+ if(buka&&near<25){
+  vx=0;px+=(.125-px)*Math.min(1,dt*4);speed=Math.min(speed,Math.max(15,near*6));
+  if(near<=.5){
+   speed=0;if(!wait){naik=3+Math.floor(Math.random()*5);turun=1+Math.floor(Math.random()*4)}
+   wait+=dt;
+   if(wait>2){pax+=naik-turun;money+=naik*50000;stop=1e9;wait=0;speed=40}
+  }
+ }
+ const d=speed*.2*dt;km+=d;fuel-=d*.12;road+=speed*4*dt;
+ timer-=dt*speed/80;fuelT-=dt*speed/80;
+ const lane=()=>.125+.25*Math.floor(Math.random()*4);
+ if(timer<0){
+  const l=lane(),sets=sea?['🪵','🪨']:['🚗','🚚','🚙','🛵','🛵','🛵','🕳️','🚲','🚲'];
+  obs.push({l,y:-600,e:sets[Math.floor(Math.random()*sets.length)],v:sea?0:l>.5?-80:40});
+  timer=.55+Math.random()*.5;
+ }
+ 
+ const h=cv.clientHeight,w=cv.clientWidth;
+ for(const o of obs){
+  o.y+=(speed*4-o.v*(o.e==='🚲'?.5:2))*dt;
+  const gap=h-70-o.y,car=['🚲','🚗','🚚','🚙','🛵','🐃'].includes(o.e);
+  if(car){
+   // kendaraan selalu menepi, jadi tidak pernah tertabrak
+   if(gap>-110&&gap<220&&Math.abs(o.l-px)<.22){
+    let side=o.l<px?-1:1;if(px+side*.22<.03||px+side*.22>.97)side=-side;
+    const to=px+side*.22;
+    o.l=gap<120?to:o.l+(to-o.l)*Math.min(1,dt*10);
+    if(gap>0)speed=Math.max(Math.min(40,speed),speed-60*dt);
+   }
+  }else if(!o.hit&&Math.abs(o.l-px)*w<w*.11&&Math.abs(gap)<55){
+   o.hit=true;
+   if(o.e==='⛽')fuel=Math.min(100,fuel+25);
+   else{hp=Math.max(0,hp-(o.e==='🕳️'?10:20));speed=40}
+  }
+ }
+ obs=obs.filter(o=>o.y>-1200&&o.y<h+60&&!(o.hit&&o.e==='⛽'));
+ hud();
+ if(hp<=0||fuel<=0)show(hp<=0?'Bus rusak parah':'Solar habis','Ulangi perjalanan dari '+legs[leg].a+'.','Coba lagi',start);
+ else if(km>=legs[leg].d)arrive();
+}
+const R=new THREE.WebGLRenderer({canvas:cv,antialias:true}),S=new THREE.Scene(),C=new THREE.PerspectiveCamera(70,1,.1,300);
+R.setPixelRatio(Math.min(2,devicePixelRatio||1));
+S.background=new THREE.Color('#9fd4f0');S.fog=new THREE.Fog('#9fd4f0',50,130);
+const hemi=new THREE.HemisphereLight('#ffffff','#506050',1);S.add(hemi);
+const sun=new THREE.DirectionalLight('#fff2d0',.5);sun.position.set(5,10,6);S.add(sun);
+const G=new THREE.BoxGeometry(1,1,1),CY=new THREE.CylinderGeometry(.5,.5,1,12),M={};
+const mat=c=>M[c]||(M[c]=new THREE.MeshLambertMaterial({color:c}));
+function part(g,c,w,h,d,px_,py,pz,geo){const m=new THREE.Mesh(geo||G,mat(c));m.scale.set(w,h,d);m.position.set(px_,py,pz);g.add(m);return m}
+const TY=new THREE.CylinderGeometry(.5,.5,1,24),BALL=new THREE.SphereGeometry(.5,16,12),SG={};
+function wheels(g,w,z){for(const i of[-w,w])for(const k of[-z,z]){part(g,'#15181a',1.1,.45,1.1,i,.55,k,TY).rotation.z=Math.PI/2;part(g,'#cfd5da',.55,.48,.55,i,.55,k,TY).rotation.z=Math.PI/2}}
+// bodi melengkung dari profil samping [z,y]
+function shell(g,c,pts,w,b=.25){
+ const key=pts+'/'+w;
+ if(!SG[key]){const s=new THREE.Shape(),n=pts.length,mix=(a,d)=>[a[0]+(d[0]-a[0])*.25,a[1]+(d[1]-a[1])*.25];
+  pts.forEach((p,i)=>{const a=mix(p,pts[(i+n-1)%n]),d=mix(p,pts[(i+1)%n]);i?s.lineTo(...a):s.moveTo(...a);s.quadraticCurveTo(p[0],p[1],...d)});
+  const geo=new THREE.ExtrudeGeometry(s,{depth:w-2*b,bevelThickness:b,bevelSize:b,bevelSegments:4,curveSegments:8});geo.rotateY(-Math.PI/2);geo.translate(w/2-b,0,0);SG[key]=geo}
+ const m=new THREE.Mesh(SG[key],mat(c));g.add(m);return m;
+}
+function make(e){
+ const g=new THREE.Group(),p=(...a)=>part(g,...a);
+ if(e==='🚗'||e==='🚙'){const c=e==='🚗'?'#e8862a':'#2a67c9';shell(g,c,[[-1.9,.75],[1.9,.75],[1.9,1.25],[.9,1.5],[-1.9,1.55]],2.5);shell(g,'#233a4a',[[-1.35,1.6],[.85,1.6],[.2,2.3],[-.9,2.3]],2.1,.15);shell(g,c,[[-1,2.38],[.25,2.38],[0,2.55],[-.8,2.55]],2,.12);for(const i of[-.75,.75]){p('#fff6c0',.45,.25,.15,i,1.15,2.14,BALL);p('#e02020',.45,.25,.15,i,1.2,-2.14,BALL)}wheels(g,1.2,1.35)}
+ else if(e==='🚚'){shell(g,'#2f8a46',[[-3.1,1.2],[1,1.2],[1,3.3],[-3.1,3.3]],2.8);shell(g,'#e0b020',[[1.5,1],[3.1,1],[3.1,2],[2.6,3],[1.5,3]],2.6);p('#233a4a',2.3,.7,.1,0,2.45,3.05);for(const i of[-.9,.9])p('#fff6c0',.4,.35,.15,i,1.35,3.36,BALL);wheels(g,1.3,2.2)}
+ else if(e==='🛵'){
+  // batang penghubung dua titik
+  const rod=(c,a,b,r)=>{const A=new THREE.Vector3(...a),d=new THREE.Vector3(...b).sub(A),m=p(c,r,d.length(),r,0,0,0,TY);m.position.copy(A).addScaledVector(d,.5);m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize())};
+  const body=['#c92a2a','#1f57b5','#20242a'][Math.floor(Math.random()*3)];
+  for(const z of[-1.15,1.15]){for(const[r,t,c]of[[.5,.14,'#111111'],[.32,.05,'#cfd5da']]){const m=new THREE.Mesh(SG['t'+r]||(SG['t'+r]=new THREE.TorusGeometry(r,t,10,24)),mat(c));m.position.set(0,.64,z);m.rotation.y=Math.PI/2;g.add(m)}p('#8b9298',.3,.25,.25,0,.64,z,BALL);p(body,.45,.25,.9,0,1.22,z,BALL)}
+  for(const x of[-.18,.18]){rod('#cfd5da',[x,.64,1.15],[x,1.85,.72],.1);rod('#555b60',[x,.64,-1.15],[x,1,-.15],.12)}
+  p('#4a5056',.55,.55,.75,0,.85,.05,BALL);p(body,.65,.55,1.1,0,1.4,.3,BALL);p(body,.55,.45,1,0,1.3,-.75,BALL);p('#15171a',.45,.22,1.2,0,1.55,-.45,BALL);
+  rod('#222222',[-.55,1.9,.68],[.55,1.9,.68],.09);p('#fff6c0',.35,.35,.25,0,1.65,.95,BALL);p('#e02020',.22,.15,.15,0,1.35,-1.3,BALL);rod('#aab0b5',[.32,.7,-.1],[.34,.85,-1.5],.17);
+  rod('#2a3a55',[0,1.65,-.5],[0,2.55,-.15],.55);p('#e8b48c',.3,.3,.3,0,2.7,-.08,BALL);p(body,.64,.62,.68,0,3,0,BALL);p('#14212c',.52,.26,.2,0,2.98,.28,BALL);
+  for(const x of[-1,1]){rod('#26323a',[x*.18,1.65,-.5],[x*.36,1.5,.3],.28);rod('#26323a',[x*.36,1.5,.3],[x*.36,.75,.45],.22);p('#111111',.25,.18,.45,x*.36,.7,.55,BALL);rod('#2a3a55',[x*.3,2.4,-.2],[x*.45,2.05,.2],.2);rod('#e8b48c',[x*.45,2.05,.2],[x*.48,1.9,.66],.15)}
+ }
+ else if(e==='🚲'){
+  const rod=(c,a,b,r)=>{const A=new THREE.Vector3(...a),d=new THREE.Vector3(...b).sub(A),m=p(c,r,d.length(),r,0,0,0,TY);m.position.copy(A).addScaledVector(d,.5);m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize())};
+  for(const z of[-.95,.95]){const m=new THREE.Mesh(SG.bike||(SG.bike=new THREE.TorusGeometry(.62,.06,8,24)),mat('#111111'));m.position.set(0,.68,z);m.rotation.y=Math.PI/2;g.add(m)}
+  for(const[a,b]of[[[0,.68,-.95],[0,.7,0]],[[0,.7,0],[0,1.5,-.35]],[[0,1.5,-.35],[0,.68,-.95]],[[0,.7,0],[0,1.55,.7]],[[0,1.5,-.35],[0,1.55,.7]],[[0,.68,.95],[0,1.9,.65]]])rod('#1f8a5a',a,b,.09);
+  rod('#222222',[-.4,1.9,.65],[.4,1.9,.65],.07);p('#111111',.25,.1,.5,0,1.58,-.4,BALL);
+  rod('#e8a020',[0,1.75,-.35],[0,2.6,.15],.45);p('#c68e65',.45,.5,.45,0,2.95,.25,BALL);p('#d7262f',.55,.3,.6,0,3.18,.25,BALL);
+  for(const x of[-.18,.18]){rod('#26323a',[x,1.65,-.35],[x,1.3,.25],.22);rod('#26323a',[x,1.3,.25],[x,.65,.05],.17);rod('#c68e65',[x*1.8,2.45,.1],[x*2,1.9,.65],.13)}
+ }
+ else if(e==='🐃'){p('#4a3b34',1.8,1.4,3,0,1.6,0);p('#3a2d27',1.1,1,1,0,2.1,1.8);p('#eee5cc',2.2,.2,.2,0,2.7,1.8);wheels(g,.6,1)}
+ else if(e==='🕳️')p('#17191b',2.8,.05,2.8,0,.03,0,CY);
+ else if(e==='⛽'){p('#ffc928',1.6,2,1,0,1.6,0);p('#c92a2a',.6,.4,.6,.4,2.8,0)}
+ else if(e==='🪵')p('#8a5a30',1,4,1,0,.4,0,CY).rotation.z=Math.PI/2;
+ else p('#77706a',2.4,1.4,2,0,.6,0);
+ return g;
+}
+const bus=new THREE.Group(),bp=(...a)=>part(bus,...a);
+shell(bus,'#d7262f',[[-3.72,1.05],[3.72,1.05],[3.72,3.35],[-3,3.35],[-3.72,2.4]],2.7);bp('#ffffff',2.75,.35,8.05,0,1.8,0);bp('#1d3340',2.76,.9,7,0,2.9,-.3);bp('#bfe6ff',2.2,1,.1,0,2.8,4);bp('#ffc928',.5,.3,.1,-.9,1.3,4.02);bp('#ffc928',.5,.3,.1,.9,1.3,4.02);bp('#eeeeee',2,.3,4,0,3.75,0);
+wheels(bus,1.35,2.6);S.add(bus);
+const ground=part(S,'#3f7f3a',300,1,300,0,-.7,-100),asphalt=part(S,'#3f454a',16,.2,300,0,-.1,-100);
+const lines=new THREE.Group(),dash=new THREE.Group(),trees=new THREE.Group(),deck=part(S,'#aeb6bc',4,.3,10,0,0,0);
+for(const i of[-.15,.15])part(lines,'#ffc928',.12,.02,300,i,.02,-100);
+for(const i of[-7.8,7.8])part(lines,'#ffffff',.15,.02,300,i,.02,-100);
+for(let z=20;z>-140;z-=8)for(const i of[-4,4])part(dash,'#ffffff',.15,.02,4,i,.02,z);
+const mtn=new THREE.MeshBasicMaterial({fog:false});
+const roof=new THREE.ConeGeometry(.75,1,4),cone=new THREE.ConeGeometry(.5,1,7),pick=a=>a[Math.floor(Math.random()*a.length)];
+function tree(){const t=new THREE.Group();part(t,'#7a5a38',.5,5,.5,0,2.5,0,CY);part(t,'#1f6b33',3.2,.5,1,0,5.2,0);part(t,'#2a8040',1,.5,3.2,0,5.3,0);return t}
+function house(){const t=new THREE.Group();part(t,pick(['#f3e2c0','#bfe0d4','#f4c7b8']),4,2.6,4,0,1.3,0);part(t,pick(['#b5472f','#8a3b2a','#356a8a']),4.2,1.8,4.2,0,3.5,0,roof).rotation.y=Math.PI/4;part(t,'#5a3a24',4.05,1.6,.9,0,.8,0);return t}
+function tower(){const t=new THREE.Group(),h=7+Math.random()*12;part(t,pick(['#d8dde3','#8fb3cc','#d9b98c','#9aa4ad']),4.5,h,4.5,0,h/2,0);for(let y=2;y<h-1;y+=2)part(t,'#34556e',4.55,.8,4.55,0,y,0);return t}
+for(let i=0;i<32;i++){const t=new THREE.Group();t.add(tree(),house(),tower());t.position.x=(i%2?1:-1)*(12+(i*7)%6);trees.add(t)}
+for(let i=0;i<9;i++)part(S,i%2?'#4f7d6a':'#628c80',30+i%3*14,12+(i*5)%14,20,-120+i*30,4,-160,cone).material=mtn;
+function scenery(off){
+ const L=legs[leg],town=!L||km<70||km>L.d-70;
+ trees.children.forEach((t,i)=>{
+  const z=((i>>1)*10+off)%160-140;
+  if(t.z===undefined||z<t.z-80){const k=town?pick([1,2,2]):pick([0,0,0,1]);t.children.forEach((c,j)=>c.visible=j===k)}
+  t.z=t.position.z=z;
+ });
+}
+// orang berjalan di trotoar
+const walkers=[];
+for(const i of[-9.2,9.2])part(S,'#b9b4a8',2,.1,300,i,-.1,-100);
+const TORSO=new THREE.CylinderGeometry(.5,.36,1,14),LIMB=new THREE.CylinderGeometry(.5,.38,1,10),HAIR=new THREE.SphereGeometry(.5,16,10,0,Math.PI*2,0,Math.PI*.55);
+for(let i=0;i<8;i++){const t=new THREE.Group(),skin=['#c68e65','#e0b08a','#a8734f'][i%3],shirt=['#d7262f','#2a67c9','#e8a020','#f2f2ee'][i%4];
+ part(t,shirt,.85,1.05,.5,0,1.75,0,TORSO);part(t,skin,.2,.25,.2,0,2.35,0,LIMB);part(t,skin,.5,.6,.5,0,2.7,0,BALL);part(t,i%2?'#1b1410':'#3a2618',.56,.64,.58,0,2.76,-.04,HAIR).rotation.x=-.35;
+ t.limbs=[];
+ for(const [x0,y0,len,w,c] of[[-.19,1.3,1.25,.3,'#26323a'],[.19,1.3,1.25,.3,'#26323a'],[-.49,2.2,1,.2,skin],[.49,2.2,1,.2,skin]]){const j=new THREE.Group();j.position.set(x0,y0,0);part(j,c,w,len,w,0,-len/2,0,LIMB);if(len>1.1)part(j,'#111111',.28,.16,.45,0,-len,.08,BALL);else part(j,shirt,.26,.35,.26,0,-.15,0,LIMB);t.add(j);t.limbs.push(j)}
+ t.rotation.y=i%2?0:Math.PI;t.position.x=(i%2?1:-1)*(8.8+(i%3)*.4);S.add(t);walkers.push(t)}
+function walk(sea,off){walkers.forEach((t,i)=>{t.visible=!sea;t.position.z=(i*21+off+(run?performance.now()*.0015*(i%2?1:-1):0)+1600)%168-145;const a=Math.sin(performance.now()*.006+i)*.45;t.limbs.forEach((j,k)=>j.rotation.x=(k===1||k===2?-a:a))})}
+// halte di sisi kiri jalan
+let stop=30,wait=0,naik=0,turun=0;
+const halte=new THREE.Group(),antre=[];
+part(halte,'#0b6b43',3,.3,6,-1,4,0);for(const z of[-2.6,2.6])part(halte,'#cfd5da',.2,4,.2,-2,2,z);part(halte,'#ffc928',.2,1.2,3,-2.2,3,0);
+for(let i=0;i<3;i++){const t=new THREE.Group();part(t,['#d7262f','#2a67c9','#e8a020'][i],.8,1.1,.5,0,1.7,0,TY);part(t,'#c68e65',.55,.65,.55,0,2.6,0,BALL);for(const k of[-.2,.2])part(t,'#26323a',.28,1.2,.28,k,.6,0,TY);t.position.z=i*1.6-1.6;halte.add(t);antre.push(t)}
+S.add(halte);
+function drawHalte(sea){
+ const near=stop-km,L=legs[leg];
+ halte.visible=!sea&&!!L&&stop<L.d-40&&near<40;halte.position.set(-9.5,0,-near*2);
+ antre.forEach(t=>{const f=Math.min(1,wait/1.6);t.position.x=f*(bus.position.x+9.5-1.6);t.visible=f<1});
+ if(wait>0)$('route').textContent='Halte: '+turun+' turun, '+naik+' naik';
+}
+let camX=0,auto=false,flash=0;
+function pilot(){
+ const y0=cv.clientHeight-70;let best=.125,score=-1e9;
+ for(const l of[.125,.375,.625,.875]){
+  let s=(l<.5?100:0)-Math.abs(l-px)*60;
+  for(const o of obs){const d=y0-o.y;if(Math.abs(o.l-l)>.12||o.hit||d<-60||d>420)continue;
+   if(o.e==='⛽')s+=fuel<70?150:10;else s-=1000-d}
+  if(s>score){score=s;best=l}
+ }
+ return best;
+}
+// langit, terang lampu, kekuatan matahari
+const TM={pagi:['#f6cfae',.85,.4],siang:['#9fd4f0',1,.5],sore:['#ee9158',.75,.45],malam:['#0b1530',.3,.05]};
+const orb=new THREE.Mesh(new THREE.SphereGeometry(5,16,12),new THREE.MeshBasicMaterial({fog:false}));orb.position.set(30,24,-140);S.add(orb);
+const lamp=new THREE.PointLight('#fff0b0',0,30);lamp.position.set(0,3,-8);bus.add(lamp);
+const rg=new THREE.BufferGeometry(),rp=new Float32Array(3600);
+for(let i=0;i<600;i++){const a=Math.random()*60-30,b=Math.random()*25,c=Math.random()*60-45;rp.set([a,b,c,a-.1,b+1,c],i*6)}
+rg.setAttribute('position',new THREE.BufferAttribute(rp,3));
+const rain=new THREE.LineSegments(rg,new THREE.LineBasicMaterial({color:'#d5e8ff',transparent:true,opacity:.6}));S.add(rain);
+function weather(){
+ const now=performance.now();
+ let t=$('tm').value,w=$('wx').value;
+ if(t==='auto')t=['pagi','siang','sore','malam'][Math.floor(now/30000)%4];
+ if(w==='auto')w=['cerah','cerah','hujan','petir','cerah','terik'][Math.floor(now/25000)%6];
+ const wet=w==='hujan'||w==='petir',hot=w==='terik'&&t!=='malam';
+ let[sky,h,s]=TM[t];
+ const c=new THREE.Color(sky);
+ if(wet){c.lerp(new THREE.Color('#4a5560'),t==='malam'?.3:.7);h*=.75;s*=.3}
+ if(hot){c.lerp(new THREE.Color('#fff1bf'),.45);h*=1.15;s*=2}
+ if(w==='petir'){if(Math.random()<.006)flash=8;if(flash>0){flash--;if(flash%4>1){c.set('#eef3ff');h=2}}}
+ S.background=c;S.fog.color.copy(c);S.fog.near=wet?30:50;
+ hemi.intensity=h;sun.intensity=s;
+ mtn.color.set('#5d8a86').multiplyScalar(t==='malam'?.3:1).lerp(c,wet?.6:.2);
+ mat('#34556e').emissive.set(t==='malam'?'#c9a640':'#000000');
+ lamp.intensity=t==='malam'?1.5:0;
+ orb.visible=!wet;orb.material.color.set(t==='malam'?'#e8ecff':hot?'#fff27a':'#ffd36a');orb.scale.setScalar(hot?1.8:1);
+ rain.visible=wet;rain.position.y=-((performance.now()*.03)%12);
+}
+$('menu').onclick=()=>$('panel').hidden=!$('panel').hidden;
+$('ganti').onclick=()=>{$('panel').hidden=true;menu()};
+$('close').onclick=()=>$('panel').hidden=true;
+$('auto').onclick=$('autob').onclick=()=>setAuto(!auto);
+function setAuto(v){auto=v;$('autob').setAttribute('aria-pressed',v);$('autob').textContent=v?'ON: jalan sendiri':'OFF: manual';$('am').value=v?'1':'0';$('auto').textContent='Sopir otomatis: '+(v?'hidup':'mati')}
+$('hide').onclick=()=>{const p=$('pad'),off=p.style.display!=='none';p.style.display=off?'none':'grid';$('autob').style.display=off?'none':'';$('hide').textContent=off?'Tampilkan tombol':'Sembunyikan tombol'};
+S.add(lines,dash,trees);
+const shown=new Map();
+function draw(sea){
+ const w=cv.clientWidth,h=cv.clientHeight;
+ if(R.sw!==w||R.sh!==h){R.sw=w;R.sh=h;R.setSize(w,h,false);C.aspect=w/h;C.updateProjectionMatrix()}
+ asphalt.visible=lines.visible=dash.visible=trees.visible=!sea;deck.visible=sea;
+ ground.material=mat(sea?'#1677a8':'#3f7f3a');
+ const off=road*.1;dash.position.z=off%8;scenery(off);
+ const bx=(px-.5)*16;bus.position.x=deck.position.x=bx;
+ bus.rotation.y=-vx*.4;bus.rotation.z=vx*.06;bus.position.y=run?Math.sin(road*.05)*.04:0;
+ camX+=(bx*.6-camX)*.08;C.position.set(camX,9,15);C.lookAt(camX*1.15,1,-10);
+ for(const[o,m]of shown)if(!obs.includes(o)){S.remove(m);shown.delete(o)}
+ for(const o of obs){let m=shown.get(o);if(!m){m=make(o.e);shown.set(o,m);S.add(m)}m.position.set((o.l-.5)*16,0,(o.y-(h-70))*.1);if(o.v<0)m.rotation.y=0;else m.rotation.y=Math.PI}
+ if(sea)$('route').textContent='Naik kapal feri';
+ drawHalte(sea);walk(sea,road*.1);weather();R.render(S,C);
+}
+function loop(t){
+ const dt=Math.min(.05,(t-last)/1000);last=t;
+ const f=legs[leg]&&legs[leg].f,sea=!!f&&km>f[0]&&km<f[1];
+ if(run&&$('panel').hidden){if(sea!==loop.sea){obs=[];loop.sea=sea}update(dt,sea)}
+ draw(sea);requestAnimationFrame(loop);
+}
+for(const el of document.querySelectorAll('[data-k]')){
+ const set=v=>e=>{e.preventDefault();keys[el.dataset.k]=v};
+ el.onpointerdown=set(1);el.onpointerup=el.onpointercancel=el.onpointerleave=set(0);
+ el.oncontextmenu=e=>e.preventDefault();
+}
+const map={ArrowLeft:'l',ArrowRight:'r',ArrowUp:'g',ArrowDown:'b'};
+onkeydown=onkeyup=e=>{const k=map[e.key];if(k){keys[k]=e.type==='keydown'?1:0;e.preventDefault()}};
+onblur=()=>{for(const k in keys)keys[k]=0};
+function menu(){
+ show('Bus travel Indonesia','Pilih rute, hindari kendaraan dan lubang, ambil penumpang di halte. Lajur kanan berlawanan arah.','Berangkat',()=>{plan();start()});
+ $('opts').style.display='block';
+}
+plan();reset();menu();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
